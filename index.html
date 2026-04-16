@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>近接点検 メール自動生成</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --warm-white: #fffaf5;
+    --card-bg: rgba(255,255,255,0.92);
+    --card-border: 1.5px solid rgba(0,0,0,0.08);
+    --card-radius: 20px;
+    --font: 'Noto Sans JP', sans-serif;
+
+    --badge1-bg: #f9e04b; --badge1-text: #5a4400;
+    --badge2-bg: #f48fb1; --badge2-text: #5a0025;
+    --badge3-bg: #4db6ac; --badge3-text: #fff;
+    --badge4-bg: #ffb74d; --badge4-text: #5a2800;
+
+    --focus-border: #f9a825;
+    --focus-shadow: rgba(249,160,37,.18);
+    --regen-bg: #f9e04b;
+    --copy-bg: #4db6ac;
+    --copy-done: #388e3c;
+  }
+
+  body {
+    font-family: var(--font);
+    background-color: var(--warm-white);
+    min-height: 100vh;
+    color: #333;
+    overflow-x: hidden;
+  }
+
+  .bg-deco {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
+  }
+  .deco-circle {
+    position: absolute; border-radius: 50%; opacity: 0.12;
+  }
+  .deco-circle:nth-child(1) { width: 600px; height: 600px; background: radial-gradient(circle, #f9e04b, transparent); top: -200px; right: -100px; }
+  .deco-circle:nth-child(2) { width: 500px; height: 500px; background: radial-gradient(circle, #4db6ac, transparent); bottom: -150px; left: -100px; }
+  .deco-circle:nth-child(3) { width: 300px; height: 300px; background: radial-gradient(circle, #f48fb1, transparent); top: 40%; left: 20%; }
+
+  header {
+    position: relative; z-index: 10;
+    background: rgba(255,255,255,0.75);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1.5px solid rgba(0,0,0,0.06);
+    padding: 18px 32px;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .header-icon {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: linear-gradient(135deg, #f9e04b, #ffb74d);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; flex-shrink: 0;
+  }
+  .header-title { font-size: 18px; font-weight: 700; color: #333; }
+  .header-sub { font-size: 12px; color: #888; margin-top: 1px; }
+
+  .main {
+    position: relative; z-index: 1;
+    max-width: 820px; margin: 0 auto;
+    padding: 28px 20px 60px;
+    display: flex; flex-direction: column; gap: 20px;
+  }
+
+  .top-row {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+  }
+
+  .card {
+    background: var(--card-bg);
+    border: var(--card-border);
+    border-radius: var(--card-radius);
+    padding: 22px 24px;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+
+  .card-header {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 16px;
+  }
+  .badge {
+    width: 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; flex-shrink: 0;
+  }
+  .badge1 { background: var(--badge1-bg); color: var(--badge1-text); }
+  .badge2 { background: var(--badge2-bg); color: var(--badge2-text); }
+  .badge3 { background: var(--badge3-bg); color: var(--badge3-text); }
+  .badge4 { background: var(--badge4-bg); color: var(--badge4-text); }
+  .card-title { font-size: 14px; font-weight: 700; color: #333; }
+
+  .upload-zone {
+    border: 2px dashed rgba(0,0,0,0.15);
+    border-radius: 14px;
+    padding: 28px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    background: rgba(249,224,75,0.06);
+    position: relative;
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--focus-border);
+    background: rgba(249,224,75,0.12);
+  }
+  .upload-icon { font-size: 32px; margin-bottom: 10px; }
+  .upload-text { font-size: 13px; color: #666; line-height: 1.6; }
+  .upload-text strong { color: #333; }
+  #excelInput { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .upload-status {
+    margin-top: 12px; font-size: 12px; font-weight: 500; color: #4db6ac;
+    min-height: 18px;
+  }
+
+  #targetList { font-size: 13px; min-height: 80px; }
+  .target-empty { color: #aaa; text-align: center; padding: 24px 0; font-size: 13px; }
+  .target-group { margin-bottom: 14px; }
+  .target-group-header {
+    display: flex; align-items: center; gap: 7px;
+    font-weight: 700; font-size: 13px; margin-bottom: 6px;
+    color: #333;
+  }
+  .dot {
+    width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+  }
+  .dot-kin { background: #f48fb1; }
+  .dot-en  { background: #7986cb; }
+  .dot-s1  { background: #81c784; }
+  .dot-s2  { background: #4db6ac; }
+  .target-item { padding: 4px 0 4px 17px; color: #555; font-size: 12px; border-left: 2px solid #f0f0f0; margin-left: 4px; }
+  .target-count-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.06); color: #555;
+    border-radius: 10px; font-size: 11px; padding: 1px 7px; font-weight: 500;
+  }
+
+  .settings-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+  }
+  .field-wrap { display: flex; flex-direction: column; gap: 5px; }
+  .field-label { font-size: 12px; font-weight: 500; color: #666; }
+  input[type=text], input[type=date] {
+    font-family: var(--font);
+    border: 1.5px solid rgba(0,0,0,0.1);
+    border-radius: 10px;
+    padding: 9px 13px;
+    font-size: 13px;
+    color: #333;
+    background: rgba(255,255,255,0.8);
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    width: 100%;
+  }
+  input[type=text]:focus, input[type=date]:focus {
+    border-color: var(--focus-border);
+    box-shadow: 0 0 0 3px var(--focus-shadow);
+  }
+
+  textarea {
+    font-family: var(--font);
+    width: 100%; min-height: 320px;
+    border: 1.5px solid rgba(0,0,0,0.1);
+    border-radius: 14px;
+    padding: 16px;
+    font-size: 13px; line-height: 1.9;
+    color: #333;
+    background: rgba(255,255,255,0.8);
+    resize: vertical; outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    display: none;
+  }
+  textarea:focus {
+    border-color: var(--focus-border);
+    box-shadow: 0 0 0 3px var(--focus-shadow);
+  }
+  #previewEmpty {
+    color: #aaa; font-size: 13px; text-align: center;
+    padding: 40px 0;
+  }
+
+  .preview-actions {
+    display: flex; gap: 10px; margin-top: 14px;
+  }
+  .btn {
+    font-family: var(--font);
+    border: none; cursor: pointer;
+    border-radius: 10px; padding: 10px 20px;
+    font-size: 13px; font-weight: 700;
+    transition: opacity 0.15s, transform 0.1s;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-regen { background: var(--regen-bg); color: #5a4400; }
+  .btn-copy { background: var(--copy-bg); color: #fff; }
+  .btn-copy.copied { background: var(--copy-done); }
+
+  .copy-ok {
+    font-size: 12px; color: #388e3c; font-weight: 500;
+    opacity: 0; transition: opacity 0.3s; align-self: center;
+  }
+  .copy-ok.show { opacity: 1; }
+
+  .damage-list { display: flex; flex-direction: column; gap: 10px; }
+  .damage-row {
+    display: grid; grid-template-columns: 140px 1fr; gap: 10px; align-items: center;
+  }
+  .damage-label {
+    font-size: 12px; font-weight: 700; color: #555;
+    background: rgba(0,0,0,0.05); border-radius: 8px;
+    padding: 7px 10px; text-align: center;
+  }
+  .damage-input {
+    font-family: var(--font);
+    border: 1.5px solid rgba(0,0,0,0.1);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12px; color: #333;
+    background: rgba(255,255,255,0.8);
+    outline: none; width: 100%;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .damage-input:focus {
+    border-color: var(--focus-border);
+    box-shadow: 0 0 0 3px var(--focus-shadow);
+  }
+  .damage-note { font-size: 11px; color: #aaa; margin-top: 4px; }
+
+  @media (max-width: 560px) {
+    .damage-row { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 560px) {
+    .top-row { grid-template-columns: 1fr; }
+    .settings-grid { grid-template-columns: 1fr; }
+    .main { padding: 18px 14px 40px; }
+    header { padding: 14px 18px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bg-deco">
+  <div class="deco-circle"></div>
+  <div class="deco-circle"></div>
+  <div class="deco-circle"></div>
+</div>
+
+<header>
+  <div class="header-icon">📋</div>
+  <div>
+    <div class="header-title">近接点検 メール自動生成</div>
+    <div class="header-sub">堺総合サービス 業務改善ツール</div>
+  </div>
+</header>
+
+<div class="main">
+
+  <div class="top-row">
+    <!-- ① Excel アップロード -->
+    <div class="card">
+      <div class="card-header">
+        <div class="badge badge1">1</div>
+        <span class="card-title">Excelファイルを読み込む</span>
+      </div>
+      <div class="upload-zone" id="uploadZone">
+        <input type="file" id="excelInput" accept=".xlsx,.xlsm,.xls">
+        <div class="upload-icon">📂</div>
+        <div class="upload-text">
+          <strong>クリックまたはドラッグ＆ドロップ</strong><br>
+          .xlsx / .xlsm ファイルを選択してください
+        </div>
+      </div>
+      <div class="upload-status" id="uploadStatus"></div>
+    </div>
+
+    <!-- ② 送信対象リスト -->
+    <div class="card">
+      <div class="card-header">
+        <div class="badge badge2">2</div>
+        <span class="card-title">送信対象リスト</span>
+        <span class="target-count-badge" id="targetCount">0件</span>
+      </div>
+      <div id="targetList">
+        <div class="target-empty">Excelを読み込むと<br>ここに一覧が表示されます</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ③ 送信設定 -->
+  <div class="card">
+    <div class="card-header">
+      <div class="badge badge3">3</div>
+      <span class="card-title">送信設定</span>
+    </div>
+    <div class="settings-grid">
+      <div class="field-wrap">
+        <label class="field-label" for="toCompany">宛先会社名</label>
+        <input type="text" id="toCompany" placeholder="㈱日建技術コンサルタント">
+      </div>
+      <div class="field-wrap">
+        <label class="field-label" for="toName">宛先氏名</label>
+        <input type="text" id="toName" placeholder="担当者">
+      </div>
+      <div class="field-wrap">
+        <label class="field-label" for="fromName">送信者名</label>
+        <input type="text" id="fromName" placeholder="（送信者名）">
+      </div>
+      <div class="field-wrap">
+        <label class="field-label" for="scheduleDate">点検予定日（来週）</label>
+        <input type="text" id="scheduleDate" placeholder="例：12/22">
+      </div>
+    </div>
+  </div>
+
+  <!-- ⑤ 損傷種類ごとの文言設定 -->
+  <div class="card">
+    <div class="card-header">
+      <div class="badge" style="background:#e0e0e0;color:#555;">5</div>
+      <span class="card-title">損傷種類ごとの文言設定</span>
+    </div>
+    <div class="damage-list" id="damageList">
+      <!-- JS で生成 -->
+    </div>
+    <div class="damage-note" style="margin-top:10px;">※ Excel から読み込んだ損傷種類が自動で追加されます。未登録の種類はデフォルト文言が使われます。</div>
+  </div>
+
+  <!-- ④ メール本文プレビュー -->
+  <div class="card">
+    <div class="card-header">
+      <div class="badge badge4">4</div>
+      <span class="card-title">メール本文プレビュー</span>
+    </div>
+    <div id="previewEmpty">Excelを読み込むとここにメール本文が表示されます</div>
+    <textarea id="mailPreview" spellcheck="false"></textarea>
+    <div class="preview-actions">
+      <button class="btn btn-regen" onclick="updatePreview()">🔄 再生成</button>
+      <button class="btn btn-copy" id="copyBtn" onclick="copyMail()">📋 コピー</button>
+      <span class="copy-ok" id="copyOk">✅ コピーしました</span>
+    </div>
+  </div>
+
+</div>
+
+<script>
+var globalResults = [];
+
+var TYPE_COLOR = {
+  '近接点検': 'dot-kin',
+  '遠方点検': 'dot-en',
+  '詳細点検1': 'dot-s1',
+  '詳細点検2': 'dot-s2'
+};
+
+// 損傷種類 → 文言のマッピング（編集可能）
+var damageSuffixMap = {
+  '穴あき':           '地際部腐食による 断面の貫通が確認されております。',
+  '開口部開き':       '開口部の開きが確認されております。',
+  '灯具本体ガラス割れ': '灯具本体のガラス割れが確認されております。'
+};
+var DEFAULT_SUFFIX = '損傷が確認されております。';
+
+function resolveTypeName(code) {
+  if (code == null || code === '') return null;
+  var s = String(code).trim();
+  if (s === '') return null;
+  if (s.indexOf('詳2') !== -1) return '詳細点検2';
+  if (s.indexOf('詳1') !== -1) return '詳細点検1';
+  if (s.indexOf('近') !== -1) return '近接点検';
+  if (s.indexOf('遠') !== -1) return '遠方点検';
+  return s;
+}
+
+function colIndex(letter) {
+  var r = 0;
+  for (var i = 0; i < letter.length; i++) {
+    r = r * 26 + (letter.toUpperCase().charCodeAt(i) - 64);
+  }
+  return r - 1;
+}
+
+function getCellValue(sheet, rowIdx, colIdx) {
+  var addr = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
+  var cell = sheet[addr];
+  if (!cell || cell.v == null) return '';
+  return String(cell.v).trim();
+}
+
+// 1ブロック = 管理番号行(Row N) + 損傷種類行(Row N+13) の構造
+// 管理番号行を見つけたら、+13行目から損傷種類を取得
+function extractBlock(sheet, range, manageCol, districtCol, typeCol, drawingCol, damageCol) {
+  var results = [];
+  for (var r = range.s.r; r <= range.e.r; r++) {
+    var manage = getCellValue(sheet, r, manageCol);
+    if (manage === '') continue;
+    var typeRaw = getCellValue(sheet, r, typeCol);
+    var typeName = resolveTypeName(typeRaw);
+    if (typeName === null) continue;
+
+    // 損傷種類は管理番号行の +13行目
+    var damageRaw = getCellValue(sheet, r + 13, damageCol);
+    // +13行になければ他のオフセットも試す（+16, +30）
+    if (!damageRaw) damageRaw = getCellValue(sheet, r + 16, damageCol);
+    if (!damageRaw) damageRaw = getCellValue(sheet, r + 30, damageCol);
+
+    results.push({
+      manage: manage,
+      district: getCellValue(sheet, r, districtCol),
+      typeName: typeName,
+      drawing: getCellValue(sheet, r, drawingCol),
+      damage: damageRaw || ''
+    });
+  }
+  return results;
+}
+
+function renderDamageSettings() {
+  // 読み込んだデータから損傷種類を収集
+  var types = [];
+  var seen = {};
+  for (var i = 0; i < globalResults.length; i++) {
+    var d = globalResults[i].damage;
+    if (d && !seen[d]) { seen[d] = true; types.push(d); }
+  }
+  // 未登録の種類をマップに追加
+  for (var j = 0; j < types.length; j++) {
+    if (!(types[j] in damageSuffixMap)) {
+      damageSuffixMap[types[j]] = DEFAULT_SUFFIX;
+    }
+  }
+  // 既存マップのキーも含めてユニオン
+  for (var k in damageSuffixMap) {
+    if (!seen[k]) { types.push(k); seen[k] = true; }
+  }
+
+  var el = document.getElementById('damageList');
+  if (types.length === 0) {
+    el.innerHTML = '<div class="damage-note">Excelを読み込むと損傷種類が表示されます</div>';
+    return;
+  }
+  var html = '';
+  for (var m = 0; m < types.length; m++) {
+    var dtype = types[m];
+    var val = damageSuffixMap[dtype] || DEFAULT_SUFFIX;
+    html += '<div class="damage-row">';
+    html += '<div class="damage-label">' + escHtml(dtype) + '</div>';
+    html += '<input class="damage-input" type="text" data-damage="' + escHtml(dtype) + '" value="' + escHtml(val) + '" placeholder="文言を入力...">';
+    html += '</div>';
+  }
+  el.innerHTML = html;
+
+  // 各入力の変更をマップに反映
+  el.querySelectorAll('.damage-input').forEach(function(inp) {
+    inp.addEventListener('input', function() {
+      damageSuffixMap[this.dataset.damage] = this.value;
+      updatePreview();
+    });
+  });
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function getSuffix(damage) {
+  if (!damage) return '\u3000' + DEFAULT_SUFFIX;
+  var s = damageSuffixMap[damage];
+  if (s == null || s === '') return '\u3000' + DEFAULT_SUFFIX;
+  return '\u3000' + s;
+}
+
+function renderTargetList() {
+  var el = document.getElementById('targetList');
+  var countEl = document.getElementById('targetCount');
+  countEl.textContent = globalResults.length + '件';
+  if (globalResults.length === 0) {
+    el.innerHTML = '<div class="target-empty">データがありません</div>';
+    return;
+  }
+  var groups = {};
+  var order = [];
+  for (var i = 0; i < globalResults.length; i++) {
+    var t = globalResults[i].typeName;
+    if (!groups[t]) { groups[t] = []; order.push(t); }
+    groups[t].push(globalResults[i]);
+  }
+  var html = '';
+  for (var j = 0; j < order.length; j++) {
+    var typeName = order[j];
+    var items = groups[typeName];
+    var dotClass = TYPE_COLOR[typeName] || 'dot-s1';
+    html += '<div class="target-group">';
+    html += '<div class="target-group-header"><span class="dot ' + dotClass + '"></span>' + typeName + '（' + items.length + '基）</div>';
+    for (var k = 0; k < items.length; k++) {
+      var it = items[k];
+      var dmgBadge = it.damage ? '<span style="background:#fff3e0;color:#e65100;border-radius:5px;padding:1px 6px;font-size:11px;margin-left:4px;">' + it.damage + '</span>' : '';
+      html += '<div class="target-item">図面番号：' + it.drawing + '　管理番号：' + it.manage + '　<span style="color:#aaa">' + it.district + '</span>' + dmgBadge + '</div>';
+    }
+    html += '</div>';
+  }
+  el.innerHTML = html;
+}
+
+function updatePreview() {
+  var ta = document.getElementById('mailPreview');
+  var empty = document.getElementById('previewEmpty');
+  if (globalResults.length === 0) {
+    ta.style.display = 'none';
+    empty.style.display = 'block';
+    return;
+  }
+
+  var toCompany = document.getElementById('toCompany').value.trim() || '㈱日建技術コンサルタント';
+  var toName = document.getElementById('toName').value.trim() || '担当者';
+  var fromName = document.getElementById('fromName').value.trim() || '（送信者名）';
+  var scheduleDate = document.getElementById('scheduleDate').value.trim();
+
+  // 種別でグループ化
+  var groups = {};
+  var order = [];
+  for (var i = 0; i < globalResults.length; i++) {
+    var t = globalResults[i].typeName;
+    if (!groups[t]) { groups[t] = []; order.push(t); }
+    groups[t].push(globalResults[i]);
+  }
+
+  var lines = [];
+  lines.push(toCompany);
+  lines.push('\u3000' + toName + '様');
+  lines.push('');
+  lines.push('お世話になっております。');
+  lines.push('堺総合サービス\u3000' + fromName + 'です。');
+
+  if (scheduleDate) {
+    lines.push('本日の稼働実績と来週(' + scheduleDate + ')の予定を送付いたします。');
+  } else {
+    lines.push('本日の稼働実績と明日の予定を送付いたします。');
+  }
+  lines.push('');
+
+  for (var j = 0; j < order.length; j++) {
+    var typeName = order[j];
+    var items = groups[typeName];
+    var prefix = (j === 0) ? '本日、' : '';
+
+    // 損傷種類ごとにサブグループ化
+    var dmgGroups = {};
+    var dmgOrder = [];
+    for (var d = 0; d < items.length; d++) {
+      var dmgKey = items[d].damage || '';
+      if (!dmgGroups[dmgKey]) { dmgGroups[dmgKey] = []; dmgOrder.push(dmgKey); }
+      dmgGroups[dmgKey].push(items[d]);
+    }
+
+    // 損傷種類ごとに「種別でN基　文言」行を繰り返す
+    for (var di = 0; di < dmgOrder.length; di++) {
+      var dk = dmgOrder[di];
+      var dItems = dmgGroups[dk];
+      // 「本日、」は最初の種別・最初の損傷グループにのみ付ける
+      var linePrefix = (j === 0 && di === 0) ? '本日、' : '';
+      lines.push(linePrefix + typeName + 'で' + dItems.length + '基' + getSuffix(dk));
+      for (var ki = 0; ki < dItems.length; ki++) {
+        var dit = dItems[ki];
+        lines.push('\u3000' + dit.district);
+        lines.push('\u3000\u3000 図面番号：' + dit.drawing + '\u3000管理番号：' + dit.manage);
+      }
+      lines.push('');
+    }
+  }
+  lines.push('以上、ご確認の程よろしくお願いいたします。');
+
+  ta.style.display = 'block';
+  ta.value = lines.join('\n');
+  empty.style.display = 'none';
+}
+
+function copyMail() {
+  var ta = document.getElementById('mailPreview');
+  if (!ta.value) { alert('コピーするメール本文がありません。'); return; }
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(ta.value).then(showCopied).catch(function() { legacyCopy(ta); showCopied(); });
+  } else {
+    legacyCopy(ta);
+    showCopied();
+  }
+}
+
+function legacyCopy(ta) {
+  ta.select();
+  ta.setSelectionRange(0, 99999);
+  document.execCommand('copy');
+}
+
+function showCopied() {
+  var btn = document.getElementById('copyBtn');
+  var ok = document.getElementById('copyOk');
+  btn.classList.add('copied');
+  btn.textContent = '✅ コピー済み';
+  ok.classList.add('show');
+  setTimeout(function() {
+    btn.classList.remove('copied');
+    btn.textContent = '📋 コピー';
+    ok.classList.remove('show');
+  }, 2500);
+}
+
+document.getElementById('excelInput').addEventListener('change', function(e) {
+  var file = e.target.files[0];
+  if (!file) return;
+  var statusEl = document.getElementById('uploadStatus');
+  statusEl.textContent = '読み込み中...';
+  var reader = new FileReader();
+  reader.onload = function(ev) {
+    try {
+      var data = new Uint8Array(ev.target.result);
+      var wb = XLSX.read(data, { type: 'array' });
+      var sheetName = wb.SheetNames[wb.SheetNames.length - 1];
+      var sheet = wb.Sheets[sheetName];
+      var range = XLSX.utils.decode_range(sheet['!ref']);
+
+      var left = extractBlock(sheet, range,
+        colIndex('P'), colIndex('E'), colIndex('K'), colIndex('X'), colIndex('W'));
+      var right = extractBlock(sheet, range,
+        colIndex('AR'), colIndex('AG'), colIndex('AM'), colIndex('AZ'), colIndex('AY'));
+
+      globalResults = left.concat(right);
+      statusEl.textContent = '✅ ' + file.name + '（' + globalResults.length + '件読み込み済み）';
+      renderDamageSettings();
+      renderTargetList();
+      updatePreview();
+    } catch(err) {
+      statusEl.textContent = '❌ エラー: ' + err.message;
+      alert(err.message);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+});
+
+var uploadZone = document.getElementById('uploadZone');
+uploadZone.addEventListener('dragover', function(e) {
+  e.preventDefault();
+  uploadZone.classList.add('drag-over');
+});
+uploadZone.addEventListener('dragleave', function() {
+  uploadZone.classList.remove('drag-over');
+});
+uploadZone.addEventListener('drop', function(e) {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  var files = e.dataTransfer.files;
+  if (files.length > 0) {
+    var input = document.getElementById('excelInput');
+    var dt = new DataTransfer();
+    dt.items.add(files[0]);
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change'));
+  }
+});
+
+['toCompany','toName','fromName','scheduleDate'].forEach(function(id) {
+  document.getElementById(id).addEventListener('input', updatePreview);
+});
+
+// 初期表示
+renderDamageSettings();
+</script>
+
+
+</body>
+</html>
